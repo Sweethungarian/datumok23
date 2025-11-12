@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dátum párosító – 3 oszlop (drag & drop + TTS)</title>
+<style>
+  :root{
+    --bg:#0b1020; --card:#141b34; --muted:#9aa3b2; --text:#e8ecf3; --accent:#6ea8fe; --ok:#41d695; --bad:#ff6b6b; --warn:#ffd166;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:linear-gradient(180deg,#0b1020 0%, #0f1730 100%);
+    color:var(--text); font-family:system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+    display:flex; flex-direction:column; gap:16px;
+  }
+  header{
+    padding:16px 20px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;
+    border-bottom:1px solid #202848; background:rgba(20,27,52,.6); backdrop-filter: blur(8px);
+  }
+  header h1{font-size:18px; margin:0; font-weight:600}
+  .controls{display:flex; gap:10px; flex-wrap:wrap; align-items:center}
+  .select, .btn, .toggle{
+    border:1px solid #263055; background:#111938; color:var(--text); padding:10px 12px; border-radius:12px;
+    font-weight:600; cursor:pointer; transition:transform .06s ease, border-color .2s ease, background .2s ease; user-select:none;
+  }
+  .select{appearance:none; padding-right:36px; background-image:linear-gradient(45deg,transparent 50%, var(--muted) 50%),linear-gradient(135deg, var(--muted) 50%,transparent 50%);
+    background-position: calc(100% - 18px) 16px, calc(100% - 10px) 16px; background-size:8px 8px, 8px 8px; background-repeat:no-repeat;
+  }
+  .btn:hover, .toggle:hover{border-color:var(--accent)}
+  .btn:active, .toggle:active{transform:translateY(1px)}
+  .btn.primary{background:linear-gradient(180deg,#264a9b,#203e83); border-color:#2a53ad}
+  .btn.ghost{background:#0e1630}
+  .legend{font-size:12px; color:var(--muted)}
+  .board{
+    flex:1; padding:16px 20px 24px; display:grid; gap:16px;
+    grid-template-columns: 1.1fr 1.3fr .7fr;
+  }
+  .col{
+    background:var(--card); border:1px solid #1f284a; border-radius:18px; padding:14px; display:flex; flex-direction:column; gap:12px;
+    min-height:300px;
+  }
+  .col h2{font-size:14px; letter-spacing:.3px; text-transform:uppercase; color:var(--muted); margin:0 0 6px 0}
+  .list{display:flex; flex-direction:column; gap:10px; min-height:220px}
+  .item, .drop{
+    background:#0f1733; border:1px dashed #2b3869; border-radius:14px; padding:10px 12px; display:flex; align-items:center; gap:10px;
+  }
+  .item{cursor:grab}
+  .item:active{cursor:grabbing}
+  .item[data-placed="true"]{opacity:.88}
+  .badge{font-size:12px; color:var(--muted)}
+  .drop{justify-content:space-between; border-style:solid; position:relative; min-height:48px}
+  .drop .slot-label{color:var(--muted); font-size:13px}
+  .drop.filled{background:#0b1330}
+  .drop.ok{outline:2px solid var(--ok)}
+  .drop.bad{outline:2px solid var(--bad)}
+  .drag-over{background:#0b1438; border-color:#3a58a8}
+  .row{
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+  }
+  .speak-btn{
+    width:44px; height:44px; min-width:44px; display:grid; place-items:center; border-radius:12px;
+    border:1px solid #25315a; background:#0e1630; cursor:pointer; transition:transform .06s ease, border-color .2s ease, background .2s ease;
+  }
+  .speak-btn:hover{border-color:var(--accent)}
+  .speak-btn:active{transform:translateY(1px)}
+  .speak-btn.playing{background:#16214a; border-color:#4e74d3}
+  .speak-icon{width:20px; height:20px; display:block}
+  .footer{
+    padding:0 20px 20px; display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;
+  }
+  .feedback{font-weight:700}
+  .feedback.ok{color:var(--ok)}
+  .feedback.bad{color:var(--bad)}
+  .help{color:var(--muted); font-size:13px; max-width:900px}
+  .pill{display:inline-block; padding:2px 8px; border-radius:999px; border:1px solid #2b3869; background:#0f1733; color:var(--muted); font-size:12px}
+  @media (max-width: 900px){
+    .board{grid-template-columns: 1fr}
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>🧩 Dátum párosító (angolul)</h1>
+    <div class="controls">
+      <label class="legend">Formátum: </label>
+      <select id="formatSelect" class="select" title="Válts US/UK">
+        <option value="US">US (MM/DD/YYYY &amp; “Month 5th, 2025”)</option>
+        <option value="UK">UK (DD/MM/YYYY &amp; “5&nbsp;Month&nbsp;2025”)</option>
+      </select>
+      <button id="regenBtn" class="btn ghost" title="Új véletlen dátumok">🎲 Új dátumok</button>
+      <button id="resetBtn" class="btn" title="Visszaállít">↺ Újra</button>
+      <button id="checkBtn" class="btn primary" title="Ellenőrzés">✔ Ellenőrzés</button>
+      <span class="legend pill">Tipp: húzd a bal kártyát a megfelelő középső célra; a jobboldali hang ikon segít.</span>
+    </div>
+  </header>
+
+  <main class="board" role="application" aria-label="Dátum párosító tábla">
+    <section class="col" aria-label="Számos dátumok">
+      <h2>Bal: dátum (számokkal)</h2>
+      <div id="leftList" class="list" aria-describedby="leftHelp"></div>
+      <div id="leftHelp" class="legend">Húzd ezeket a kártyákat a középső, írott alak célhelyeire.</div>
+    </section>
+
+    <section class="col" aria-label="Írott dátumok">
+      <h2>Közép: írott alak</h2>
+      <div id="centerList" class="list"></div>
+    </section>
+
+    <section class="col" aria-label="Hang ikonok">
+      <h2>Jobb: kiejtés (hang)</h2>
+      <div id="rightList" class="list"></div>
+      <div class="legend">Kattints a hang ikonra – felolvassa a dátumot az aktuális <span id="voiceLabel" class="pill">US</span> akcentussal.</div>
+    </section>
+  </main>
+
+  <div class="footer">
+    <div id="feedback" class="feedback"></div>
+    <div class="help">
+      <strong>Instrukció:</strong> Párosítsd a bal oldali <em>számos</em> dátumkártyákat a középső oszlopban látható <em>írott</em> dátumokkal. A jobb oldali hangikon segíts a hallás utáni azonosításban. Válthatsz <span class="pill">US</span>/<span class="pill">UK</span> formátum között.
+    </div>
+  </div>
+
+<script>
+(function(){
+  // --------- Segédfüggvények ----------
+  const $ = sel => document.querySelector(sel);
+  const $$ = sel => Array.from(document.querySelectorAll(sel));
+
+  const MONTHS = {
+    US:["January","February","March","April","May","June","July","August","September","October","November","December"],
+    UK:["January","February","March","April","May","June","July","August","September","October","November","December"]
+  };
+
+  function ordinal(n){
+    const s=["th","st","nd","rd"], v=n%100;
+    return n + (s[(v-20)%10] || s[v] || s[0]);
+  }
+
+  function pad2(n){ return String(n).padStart(2,'0'); }
+
+  function shuffle(arr){
+    const a = arr.slice();
+    for(let i=a.length-1;i>0;i--){
+      const j=Math.floor(Math.random()*(i+1));
+      [a[i],a[j]]=[a[j],a[i]];
+    }
+    return a;
+  }
+
+  function randomDates(count=8){
+    const out=[];
+    const start=new Date(2023,0,1).getTime();
+    const end=new Date(2027,11,31).getTime();
+    const used=new Set();
+    while(out.length<count){
+      const t = Math.floor(Math.random()*(end-start))+start;
+      const d = new Date(t);
+      const key = d.toDateString();
+      if(used.has(key)) continue;
+      used.add(key);
+      out.push(d);
+    }
+    return out;
+  }
+
+  function toNumeric(d, mode){
+    const y=d.getFullYear(), m=d.getMonth()+1, day=d.getDate();
+    return mode==="US"
+      ? `${pad2(m)}/${pad2(day)}/${y}`
+      : `${pad2(day)}/${pad2(m)}/${y}`;
+  }
+
+  function toWritten(d, mode){
+    const y=d.getFullYear(), m=d.getMonth()+1, day=d.getDate();
+    const month = MONTHS.US[m-1];
+    if(mode==="US"){
+      // e.g., March 5th, 2025
+      return `${month} ${ordinal(day)}, ${y}`;
+    }else{
+      // e.g., 5 March 2025 (UK)
+      return `${day} ${month} ${y}`;
+    }
+  }
+
+  // ------- Állapot -------
+  let MODE = "US";
+  let DATA = []; // {id, date:Date, numeric, written, speak}
+  let VOICES = [];
+  let lastUtterance = null;
+
+  // ------- TTS -------
+  function loadVoices(){
+    VOICES = speechSynthesis.getVoices().filter(v => v.lang.startsWith('en'));
+  }
+  loadVoices();
+  if(typeof speechSynthesis !== "undefined"){
+    speechSynthesis.onvoiceschanged = () => { loadVoices(); };
+  }
+
+  function pickVoice(){
+    if(!VOICES.length) return null;
+    // prefer en-US for US mode, en-GB for UK mode
+    const pref = MODE==="US" ? "en-US" : "en-GB";
+    let voice = VOICES.find(v => v.lang === pref) || VOICES.find(v=>v.lang.startsWith(pref)) || VOICES[0];
+    return voice || null;
+  }
+
+  function speak(text){
+    try{
+      if(lastUtterance){ speechSynthesis.cancel(); lastUtterance=null; }
+      const u = new SpeechSynthesisUtterance(text);
+      const v = pickVoice();
+      if(v) u.voice = v;
+      u.rate = 0.95;
+      u.pitch = 1.0;
+      u.onend = () => { $$('.speak-btn.playing').forEach(b=>b.classList.remove('playing')); };
+      lastUtterance = u;
+      speechSynthesis.speak(u);
+    }catch(e){
+      console.warn("TTS hiba:", e);
+    }
+  }
+
+  // ------- UI építés -------
+  const leftList = $('#leftList');
+  const centerList = $('#centerList');
+  const rightList = $('#rightList');
+  const feedback = $('#feedback');
+  const voiceLabel = $('#voiceLabel');
+
+  function buildUI(){
+    leftList.innerHTML = "";
+    centerList.innerHTML = "";
+    rightList.innerHTML = "";
+    feedback.textContent = "";
+
+    // Bal oszlop – draggable kártyák
+    shuffle(DATA).forEach(d=>{
+      const el = document.createElement('div');
+      el.className = 'item';
+      el.draggable = true;
+      el.setAttribute('role','button');
+      el.setAttribute('aria-grabbed','false');
+      el.dataset.id = d.id;
+      el.innerHTML = `<span>📅</span><strong>${d.numeric}</strong><span class="badge">${d.written}</span>`;
+      addDragHandlers(el);
+      leftList.appendChild(el);
+    });
+
+    // Közép – drop célok (írott alak, fix sorrendű lista, de megkeverjük)
+    shuffle(DATA).forEach(d=>{
+      const drop = document.createElement('div');
+      drop.className = 'drop';
+      drop.dataset.targetId = d.id;
+      drop.dataset.matchedId = ""; // ide kerül a ledobott bal kártya ID-ja
+      drop.setAttribute('aria-dropeffect','move');
+      drop.innerHTML = `
+        <div class="slot-label">${d.written}</div>
+        <div class="badge">Húzd ide a megfelelő számos alakot</div>
+      `;
+      addDropHandlers(drop);
+      centerList.appendChild(drop);
+    });
+
+    // Jobb – hang ikonok (megkeverve)
+    shuffle(DATA).forEach(d=>{
+      const row = document.createElement('div');
+      row.className = 'row';
+      const btn = document.createElement('button');
+      btn.className = 'speak-btn';
+      btn.title = 'Felolvasás';
+      btn.setAttribute('aria-label', `Felolvasás: ${d.written}`);
+      btn.innerHTML = `
+        <svg class="speak-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M11 5l-4 4H4v6h3l4 4V5z"></path>
+          <path d="M19 5a7 7 0 0 1 0 14"></path>
+          <path d="M16 8a4 4 0 0 1 0 8"></path>
+        </svg>`;
+      btn.addEventListener('click', ()=>{
+        $$('.speak-btn.playing').forEach(b=>b.classList.remove('playing'));
+        btn.classList.add('playing');
+        speak(d.written);
+      });
+      row.appendChild(btn);
+      rightList.appendChild(row);
+    });
+  }
+
+  // Drag&Drop viselkedés
+  function addDragHandlers(el){
+    el.addEventListener('dragstart', e=>{
+      e.dataTransfer.setData('text/plain', el.dataset.id);
+      el.setAttribute('aria-grabbed','true');
+      setTimeout(()=>{ el.classList.add('dragging'); }, 0);
+    });
+    el.addEventListener('dragend', ()=>{
+      el.setAttribute('aria-grabbed','false');
+      el.classList.remove('dragging');
+    });
+  }
+
+  function addDropHandlers(drop){
+    drop.addEventListener('dragover', e=>{
+      e.preventDefault(); drop.classList.add('drag-over');
+    });
+    drop.addEventListener('dragleave', ()=> drop.classList.remove('drag-over'));
+    drop.addEventListener('drop', e=>{
+      e.preventDefault();
+      drop.classList.remove('drag-over');
+      const id = e.dataTransfer.getData('text/plain');
+      placeCardOnDrop(id, drop);
+    });
+
+    // kattintós (billentyűbarát) párosítás: első katt a bal kártyán, második a dropon
+    drop.addEventListener('click', ()=>{
+      const selected = $('.item.selected');
+      if(selected){
+        placeCardOnDrop(selected.dataset.id, drop);
+        selected.classList.remove('selected');
+      }else{
+        // ha üres dropra katt, semmi
+      }
+    });
+  }
+
+  // Kiválasztás billentyűvel/mobilon
+  leftList.addEventListener('click', e=>{
+    const card = e.target.closest('.item');
+    if(!card) return;
+    $$('.item.selected').forEach(x=>x.classList.remove('selected'));
+    card.classList.add('selected');
+  });
+
+  function placeCardOnDrop(cardId, drop){
+    // Ha már van rajta, vissza a bal oldalra
+    if(drop.dataset.matchedId){
+      const prev = drop.dataset.matchedId;
+      const prevEl = leftList.querySelector(`.item[data-id="${prev}"]`);
+      if(!prevEl){
+        // nem találjuk – készítsünk visszaelemet
+        const tmp = createCardFromId(prev);
+        leftList.appendChild(tmp);
+      }
+      drop.dataset.matchedId = "";
+      drop.classList.remove('filled','ok','bad');
+    }
+    // Helyezzük rá az aktuális kártyát (vizuálisan duplikálás helyett „bejegyzés”)
+    const src = leftList.querySelector(`.item[data-id="${cardId}"]`);
+    if(src){
+      // jelöljük, hogy elhelyezték, és tegyük vissza a lista végére halványan (hogy mobilon is látszódjon)
+      src.dataset.placed = "true";
+      src.style.opacity = .6;
+      src.style.filter = "saturate(.7)";
+      src.style.pointerEvents = "none";
+    }
+    drop.dataset.matchedId = cardId;
+    drop.classList.add('filled');
+  }
+
+  function createCardFromId(id){
+    const d = DATA.find(x=>x.id===id);
+    const el = document.createElement('div');
+    el.className = 'item';
+    el.draggable = true;
+    el.dataset.id = d.id;
+    el.innerHTML = `<span>📅</span><strong>${d.numeric}</strong><span class="badge">${d.written}</span>`;
+    addDragHandlers(el);
+    return el;
+  }
+
+  // Ellenőrzés
+  function check(){
+    let correct = 0;
+    const total = DATA.length;
+    $$('#centerList .drop').forEach(drop=>{
+      drop.classList.remove('ok','bad');
+      const target = drop.dataset.targetId;
+      const got = drop.dataset.matchedId;
+      if(!got){ drop.classList.add('bad'); return; }
+      if(got===target){ correct++; drop.classList.add('ok'); }
+      else{ drop.classList.add('bad'); }
+    });
+    if(correct===total){
+      feedback.className = 'feedback ok';
+      feedback.textContent = `🎉 Szuper! Minden párosítás helyes (${correct}/${total}).`;
+    }else{
+      feedback.className = 'feedback bad';
+      feedback.textContent = `Még nem tökéletes: ${correct}/${total} jó. A piros keretes helyeket nézd át.`;
+    }
+  }
+
+  function resetBoard(){
+    // visszaállítjuk a bal listát és a droppokat
+    $$('#centerList .drop').forEach(d=>{
+      d.dataset.matchedId = "";
+      d.classList.remove('filled','ok','bad');
+    });
+    $$('#leftList .item').forEach(it=>{
+      it.dataset.placed = "false";
+      it.style.opacity = "";
+      it.style.filter = "";
+      it.style.pointerEvents = "";
+      it.classList.remove('selected');
+    });
+    feedback.textContent = "";
+  }
+
+  function regen(){
+    DATA = randomDates(8).map((d, idx)=>{
+      return { id: "d"+idx, date:d, numeric: toNumeric(d, MODE), written: toWritten(d, MODE) };
+    });
+    buildUI();
+  }
+
+  function reformat(mode){
+    MODE = mode;
+    voiceLabel.textContent = MODE;
+    DATA = DATA.map(d=>{
+      return { ...d, numeric: toNumeric(d.date, MODE), written: toWritten(d.date, MODE) };
+    });
+    buildUI();
+  }
+
+  // ------- Események -------
+  $('#checkBtn').addEventListener('click', check);
+  $('#resetBtn').addEventListener('click', resetBoard);
+  $('#regenBtn').addEventListener('click', ()=>{ regen(); });
+  $('#formatSelect').addEventListener('change', (e)=>{ reformat(e.target.value); });
+
+  // Első indulás
+  regen();
+
+  // Felhasználóbarát fókusz-jelzés a dragoverhez
+  document.addEventListener('dragstart', ()=> document.body.classList.add('dragging'));
+  document.addEventListener('dragend', ()=> document.body.classList.remove('dragging'));
+
+})();
+</script>
+</body>
+</html>
